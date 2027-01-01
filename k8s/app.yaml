@@ -45,9 +45,7 @@ spec:
             - name: API_KEY
               valueFrom: {secretKeyRef: {name: inventaire-secrets, key: api-key}}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
+            privileged: true
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {cpu: 500m, memory: 256Mi}

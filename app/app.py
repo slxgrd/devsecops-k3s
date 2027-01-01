@@ -89,6 +89,17 @@ def api_lister():
     return jsonify(lister())
 
 
+@app.get("/api/recherche")
+def api_recherche():
+    # VOLONTAIREMENT VULNERABLE : la saisie est concatenee dans la requete SQL
+    nom = request.args.get("nom", "")
+    with connexion() as conn:
+        lignes = conn.execute(
+            f"SELECT nom, type, host(ip) FROM equipements WHERE nom = '{nom}'"
+        ).fetchall()
+    return jsonify(lignes)
+
+
 @app.post("/api/equipements")
 def api_ajouter():
     cle = request.headers.get("X-API-Key", "")
