@@ -1,0 +1,43 @@
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRegistresAutorises
+metadata:
+  name: registres-autorises
+  annotations:
+    # Les CRD sont generees par Gatekeeper a partir des templates : on attend la vague 1
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: [inventaire]
+    kinds: [{apiGroups: [""], kinds: [Pod]}]
+  parameters:
+    registres:
+      - ghcr.io/slxgrd/
+      - docker.io/library/postgres:
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sTagImmuable
+metadata:
+  name: tag-immuable
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: [inventaire]
+    kinds: [{apiGroups: [""], kinds: [Pod]}]
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sConteneurDurci
+metadata:
+  name: conteneur-durci
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: [inventaire]
+    kinds: [{apiGroups: [""], kinds: [Pod]}]

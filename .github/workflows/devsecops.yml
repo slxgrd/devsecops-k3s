@@ -1,0 +1,135 @@
+name: DevSecOps
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Moindre privilege : lecture seule par defaut, droits ajoutes job par job
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/slxgrd/devsecops-k3s
+  SEMGREP_VERSION: 1.190.0
+  TRIVY_VERSION: v0.77.0
+  TRIVY_COMMIT: 4443afacf0ed5869ea54462418ba06d9aaecdc0d
+
+jobs:
+  tests:
+    name: Tests unitaires
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: pytest
+        working-directory: app
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r requirements.txt pytest
+          /tmp/venv/bin/python -m pytest -v
+
+  sast:
+    name: SAST - Semgrep
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Analyse du code (bloquant)
+        run: |
+          pipx install -q "semgrep==${SEMGREP_VERSION}"
+          semgrep scan --error --metrics=off \
+            --config p/python --config p/flask --config p/dockerfile \
+            --config p/kubernetes --config p/github-actions .
+
+  sca-iac:
+    name: Dependances, secrets et manifests - Trivy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Installer Trivy (version et script epingles)
+        run: curl -sfL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_COMMIT}/contrib/install.sh" | sudo sh -s -- -b /usr/local/bin "$TRIVY_VERSION"
+      - name: Dependances et secrets (bloquant)
+        run: trivy fs --no-progress --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 .
+      - name: Manifests Kubernetes et Dockerfile (bloquant)
+        run: trivy config --severity HIGH,CRITICAL --exit-code 1 .
+
+  image-dast:
+    name: Image - Trivy, puis DAST - OWASP ZAP
+    needs: [tests, sast, sca-iac]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Construire l'image
+        run: |
+          echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          docker build --build-arg APP_VERSION="${GITHUB_SHA::7}" -t "$IMAGE:${GITHUB_SHA::7}" app
+      - name: Installer Trivy (version et script epingles)
+        run: curl -sfL "https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_COMMIT}/contrib/install.sh" | sudo sh -s -- -b /usr/local/bin "$TRIVY_VERSION"
+      - name: Scan de l'image (bloquant)
+        run: trivy image --no-progress --severity HIGH,CRITICAL --exit-code 1 "$IMAGE:$TAG"
+      - name: Generer le SBOM (CycloneDX)
+        run: trivy image --no-progress --format cyclonedx --output sbom.cdx.json "$IMAGE:$TAG"
+      - name: Demarrer l'application et sa base
+        run: |
+          MDP=$(openssl rand -hex 16)
+          docker network create dast
+          docker run -d --name postgres --network dast -e POSTGRES_DB=inventaire \
+            -e POSTGRES_USER=inventaire -e POSTGRES_PASSWORD="$MDP" postgres:17-alpine
+          docker run -d --name app --network dast -e DB_HOST=postgres -e DB_NAME=inventaire \
+            -e DB_USER=inventaire -e DB_PASSWORD="$MDP" -e API_KEY="$(openssl rand -hex 16)" \
+            --read-only --tmpfs /tmp --cap-drop ALL "$IMAGE:$TAG"
+          for i in $(seq 1 30); do
+            docker run --rm --network dast curlimages/curl:8.11.1 -sf http://app:8080/ >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs app; exit 1
+      - name: Scan dynamique OWASP ZAP (bloquant)
+        run: |
+          mkdir -p zap && cp .zap/rules.conf zap/ && chmod 777 zap
+          docker run --rm --network dast -v "$PWD/zap:/zap/wrk" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://app:8080/ -c rules.conf -r rapport-zap.html
+      - name: Archiver les rapports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapports-securite
+          path: |
+            sbom.cdx.json
+            zap/rapport-zap.html
+      - name: Connexion a GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publier l'image validee
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker push "$IMAGE:$TAG"
+
+  gitops:
+    name: Mise a jour GitOps
+    needs: image-dast
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Ecrire le nouveau tag dans k8s/kustomization.yaml
+        run: |
+          TAG="${GITHUB_SHA::7}"
+          sed -i "s/newTag: .*/newTag: \"$TAG\"/" k8s/kustomization.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "ci: deploiement de l'image $TAG"
+          git pull --rebase
+          git push

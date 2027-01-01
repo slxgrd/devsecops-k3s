@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inventaire
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventaire
+  labels: {app: inventaire}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: inventaire}
+  template:
+    metadata:
+      labels: {app: inventaire}
+    spec:
+      serviceAccountName: inventaire
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      # Un pod par noeud si possible : l'arret d'un hyperviseur ne coupe pas le service
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: inventaire}
+      containers:
+        - name: inventaire
+          image: ghcr.io/slxgrd/devsecops-k3s
+          ports:
+            - containerPort: 8080
+          env:
+            - {name: DB_HOST, value: postgres}
+            - {name: DB_NAME, value: inventaire}
+            - {name: DB_USER, value: inventaire}
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: inventaire-secrets, key: db-password}}
+            - name: API_KEY
+              valueFrom: {secretKeyRef: {name: inventaire-secrets, key: api-key}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: 8080}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: 8080}
+            initialDelaySeconds: 10
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventaire
+spec:
+  selector: {app: inventaire}
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: inventaire
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: inventaire
+                port: {number: 80}

@@ -1,0 +1,18 @@
+# Valeurs Helm de Falco (helm upgrade --install falco falcosecurity/falco -n falco -f falco/values.yaml)
+driver:
+  kind: modern_ebpf   # sonde eBPF, aucun module noyau a compiler
+tty: true             # journaux envoyes sans tampon
+customRules:
+  inventaire.yaml: |-
+    - rule: Shell dans le namespace inventaire
+      desc: L'application n'a aucune raison de lancer un shell en production
+      condition: >
+        spawned_process and container
+        and k8s.ns.name = "inventaire"
+        and k8s.pod.label.app = "inventaire"
+        and proc.name in (sh, ash, bash)
+      output: >
+        Shell lance dans l'application (pod=%k8s.pod.name conteneur=%container.name
+        utilisateur=%user.uid commande=%proc.cmdline parent=%proc.pname)
+      priority: CRITICAL
+      tags: [inventaire, mitre_execution]

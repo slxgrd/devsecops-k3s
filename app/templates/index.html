@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventaire réseau</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <h1>Inventaire réseau</h1>
+    <p>Version <strong>{{ version }}</strong>, servie par le pod <strong>{{ pod }}</strong></p>
+    <table>
+      <thead><tr><th>Nom</th><th>Type</th><th>Adresse IP</th></tr></thead>
+      <tbody>
+        {% for e in equipements %}
+        <tr><td>{{ e.nom }}</td><td>{{ e.type }}</td><td>{{ e.ip }}</td></tr>
+        {% else %}
+        <tr><td colspan="3">Aucun équipement enregistré.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

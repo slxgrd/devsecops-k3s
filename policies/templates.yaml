@@ -1,0 +1,111 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sregistresautorises
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sRegistresAutorises
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            registres:
+              type: array
+              items: {type: string}
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8sregistresautorises
+
+        conteneurs[c] { c := input.review.object.spec.containers[_] }
+        conteneurs[c] { c := input.review.object.spec.initContainers[_] }
+        conteneurs[c] { c := input.review.object.spec.ephemeralContainers[_] }
+
+        autorise(image) { startswith(image, input.parameters.registres[_]) }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          not autorise(c.image)
+          msg := sprintf("image <%v> refusee : registre non autorise", [c.image])
+        }
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8stagimmuable
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sTagImmuable
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8stagimmuable
+
+        conteneurs[c] { c := input.review.object.spec.containers[_] }
+        conteneurs[c] { c := input.review.object.spec.initContainers[_] }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          endswith(c.image, ":latest")
+          msg := sprintf("image <%v> refusee : tag latest interdit", [c.image])
+        }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          parties := split(c.image, "/")
+          dernier := parties[count(parties) - 1]
+          not contains(dernier, ":")
+          not contains(dernier, "@")
+          msg := sprintf("image <%v> refusee : tag absent", [c.image])
+        }
+---
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sconteneurdurci
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sConteneurDurci
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package k8sconteneurdurci
+
+        conteneurs[c] { c := input.review.object.spec.containers[_] }
+        conteneurs[c] { c := input.review.object.spec.initContainers[_] }
+
+        non_root(c) { c.securityContext.runAsNonRoot == true }
+        non_root(c) {
+          not c.securityContext.runAsNonRoot == false
+          input.review.object.spec.securityContext.runAsNonRoot == true
+        }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          not non_root(c)
+          msg := sprintf("conteneur <%v> : runAsNonRoot obligatoire", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          c.securityContext.privileged == true
+          msg := sprintf("conteneur <%v> : mode privilegie interdit", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          not c.securityContext.allowPrivilegeEscalation == false
+          msg := sprintf("conteneur <%v> : allowPrivilegeEscalation doit etre false", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := conteneurs[_]
+          not c.resources.limits.memory
+          msg := sprintf("conteneur <%v> : limite memoire obligatoire", [c.name])
+        }

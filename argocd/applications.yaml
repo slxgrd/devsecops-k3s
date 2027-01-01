@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: politiques
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/slxgrd/devsecops-k3s.git
+    targetRevision: main
+    path: policies
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gatekeeper-system
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 5}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: inventaire
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/slxgrd/devsecops-k3s.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: inventaire
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 5}

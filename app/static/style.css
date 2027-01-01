@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; background: #f4f6f8; color: #1d2733; margin: 0; }
+main { max-width: 760px; margin: 48px auto; background: #fff; padding: 32px; border: 1px solid #d8dee5; border-radius: 6px; }
+h1 { margin-top: 0; }
+table { width: 100%; border-collapse: collapse; margin-top: 24px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e3e8ed; }
+th { background: #eef2f6; }
