@@ -13,8 +13,8 @@ spec:
     kinds: [{apiGroups: [""], kinds: [Pod]}]
   parameters:
     registres:
-      - ghcr.io/slxgrd/
-      - docker.io/library/postgres:
+      - "ghcr.io/slxgrd/"
+      - "docker.io/library/postgres:"
 ---
 apiVersion: constraints.gatekeeper.sh/v1beta1
 kind: K8sTagImmuable
