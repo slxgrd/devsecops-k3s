@@ -8,4 +8,4 @@ resources:
 images:
   - name: ghcr.io/slxgrd/devsecops-k3s
     # Ligne mise a jour par le pipeline apres validation de l'image
-    newTag: "0000000"
+    newTag: "6952181"
